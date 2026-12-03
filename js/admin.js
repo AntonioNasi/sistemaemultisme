@@ -56,7 +56,10 @@ tabs.forEach(tab => {
     
     tab.classList.add('active');
     document.getElementById(tab.dataset.tab).classList.add('active');
+    
+    // Carrega os dados da aba selecionada
     if (tab.dataset.tab === 'tabTriagem') loadTriagem();
+    if (tab.dataset.tab === 'tabSchools') loadSchools();
   });
 });
 
@@ -70,19 +73,26 @@ async function loadUsers() {
   usersList.innerHTML = '<p class="loading-text">Carregando...</p>';
   
   try {
-    // 1. Busca os usuários
+    // 1. Busca TODOS os usuários (sem filtro direto no banco para evitar erro se o campo role faltar em algum)
     const snapUsers = await db.collection(COLLECTION_USERS).orderBy('nomeCompleto').get();
+    
     allUsers = [];
-    snapUsers.forEach(doc => allUsers.push({ id: doc.id, ...doc.data() }));
+    snapUsers.forEach(doc => {
+      const data = doc.data();
+      // FILTRO MANUAL: Só adiciona se for 'profissional' OU se for um usuário antigo (sem role) mas que não seja escola
+      if (data.role === 'profissional' || (data.role !== 'escola' && data.role !== 'admin')) {
+        allUsers.push({ id: doc.id, ...data });
+      }
+    });
 
-    // 2. Busca TODAS as demandas
+    // 2. Busca TODAS as demandas (para contagem)
     const snapDemands = await db.collection('demandas').get();
     
     const hoje = new Date();
     const mesAtual = hoje.getMonth();
     const anoAtual = hoje.getFullYear();
 
-    // 3. Inicializa o objeto de estatísticas para cada usuário
+    // 3. Inicializa o objeto de estatísticas
     allUsers.forEach(u => {
       u.stats = {
         abertas: 0,
@@ -117,7 +127,6 @@ async function loadUsers() {
             }
           }
           
-          // Calcula tempo de duração
           if (data.criadoEm) {
             const dataAbertura = data.criadoEm.toDate();
             const diffMs = dataConclusao.getTime() - dataAbertura.getTime();
@@ -146,8 +155,9 @@ async function loadUsers() {
     
     renderUsers();
   } catch (err) {
-    console.error(err);
-    usersList.innerHTML = '<p class="error-text">Erro ao carregar dados.</p>';
+    console.error("Erro detalhado:", err);
+    usersList.innerHTML = '<p class="error-text">Erro ao carregar dados. Verifique o console.</p>';
+    // Opcional: alert(err.message); para debug
   }
 }
 
@@ -664,3 +674,154 @@ window.encaminharDemanda = async (demandId) => {
 // Encontre o trecho: tabs.forEach(tab => { ... })
 // E adicione dentro dele:
 // if (tab.dataset.tab === 'tabTriagem') loadTriagem();
+
+
+
+/* ------------------------------------------------------------
+ * ABA ESCOLAS
+ * ---------------------------------------------------------- */
+const schoolsList = document.getElementById('schoolsList');
+const modalSchool = document.getElementById('modalSchool');
+const formNewSchool = document.getElementById('formNewSchool');
+const selectSchoolName = document.getElementById('sName');
+
+// Preenche o dropdown com as escolas do firebase-config.js
+if (selectSchoolName) {
+  SEED_ESCOLAS.forEach(escola => {
+    const opt = document.createElement('option');
+    opt.value = escola;
+    opt.textContent = escola;
+    selectSchoolName.appendChild(opt);
+  });
+}
+
+// Carrega as escolas cadastradas
+async function loadSchools() {
+  schoolsList.innerHTML = '<p class="loading-text">Carregando...</p>';
+  try {
+    const snap = await db.collection(COLLECTION_USERS).where('role', '==', 'escola').get();
+    
+    if (snap.empty) {
+      schoolsList.innerHTML = '<p class="empty-text">Nenhuma escola cadastrada.</p>';
+      return;
+    }
+
+    // Para as escolas, vamos buscar também a contagem de demandas
+    const demandsSnap = await db.collection('demandas').get();
+    const demandas = [];
+    demandsSnap.forEach(d => demandas.push(d.data()));
+
+    schoolsList.innerHTML = '';
+    
+    snap.forEach(doc => {
+      const u = { id: doc.id, ...doc.data() };
+      
+      const abertas = demandas.filter(d => d.uidEscola === u.id && (d.status === 'pendente' || d.status === 'aberta')).length;
+      const concluidas = demandas.filter(d => d.uidEscola === u.id && d.status === 'concluida').length;
+
+      const card = document.createElement('div');
+      card.className = `user-card ${u.ativo === false ? 'inactive' : ''}`;
+      
+      const photoHtml = u.fotoUrl 
+        ? `<img src="${u.fotoUrl}" alt="${u.nomeCompleto}" class="user-photo">`
+        : `<div class="user-photo-placeholder">🏫</div>`;
+
+      card.innerHTML = `
+        <div class="user-card-header">
+          ${photoHtml}
+          <div class="user-info">
+            <h4>${u.cargo}</h4> <!-- Nome da escola está salvo no cargo -->
+            <span class="user-badge">Dir: ${u.nomeCompleto}</span>
+          </div>
+        </div>
+        
+        <div class="user-stats-grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="stat-box">
+            <span class="stat-value text-laranja">${abertas}</span>
+            <span class="stat-label">Ativas</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-value text-verde">${concluidas}</span>
+            <span class="stat-label">Concluídas</span>
+          </div>
+        </div>
+
+        <div class="user-card-actions">
+          <button class="btn btn-sm btn-primary" onclick="openEditUser('${u.id}')">Editar</button>
+          <button class="btn btn-sm ${u.ativo === false ? 'btn-success' : 'btn-warning'}" 
+                  onclick="toggleUserStatus('${u.id}', ${u.ativo !== false})">
+            ${u.ativo === false ? 'Ativar' : 'Desativar'}
+          </button>
+        </div>
+      `;
+      schoolsList.appendChild(card);
+    });
+  } catch (err) {
+    console.error(err);
+    schoolsList.innerHTML = '<p class="error-text">Erro ao carregar escolas.</p>';
+  }
+}
+
+// Abrir modal de nova escola
+document.getElementById('btnNewSchool').addEventListener('click', () => {
+  formNewSchool.reset();
+  document.getElementById('modalSchoolError').classList.remove('visible');
+  modalSchool.classList.add('visible');
+});
+
+// Salvar nova escola
+formNewSchool.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('btnSaveSchool');
+  const errorDiv = document.getElementById('modalSchoolError');
+  
+  const nomeEscola = document.getElementById('sName').value;
+  const diretor = document.getElementById('sDirector').value.trim();
+  const email = document.getElementById('sEmail').value.trim();
+  const password = document.getElementById('sPassword').value;
+
+  btn.disabled = true;
+  btn.textContent = 'Salvando...';
+  errorDiv.classList.remove('visible');
+
+  try {
+    // 1. Cria o usuário via API REST (para não deslogar o Admin)
+    const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${firebaseConfig.apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: password, returnSecureToken: true })
+    });
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error.message);
+    const newUid = data.localId;
+
+    // 2. Salva no Firestore
+    await db.collection(COLLECTION_USERS).doc(newUid).set({
+      nomeCompleto: diretor,
+      cargo: nomeEscola, // Usamos o campo cargo para o nome da escola
+      email: email,
+      role: 'escola',
+      ativo: true,
+      fotoUrl: "",
+      camposRelatorio: [],
+      criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    modalSchool.classList.remove('visible');
+    alert('Escola cadastrada com sucesso!');
+    loadSchools(); // Atualiza a lista
+
+  } catch (err) {
+    console.error('Erro ao cadastrar escola:', err);
+    let msg = err.message;
+    if (msg.includes('EMAIL_EXISTS')) msg = 'Este e-mail já está em uso.';
+    if (msg.includes('WEAK_PASSWORD')) msg = 'A senha deve ter no mínimo 6 caracteres.';
+    
+    errorDiv.textContent = msg;
+    errorDiv.classList.add('visible');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Cadastrar Escola';
+  }
+});

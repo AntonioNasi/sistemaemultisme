@@ -639,3 +639,68 @@ body {
   background: transparent;
   width: 100%;
 }
+
+
+
+
+/* ============================================================
+ *  TELA DE TRIAGEM (PAINEL ADMIN)
+ * ============================================================ */
+.triagem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+/* Ajusta o card da triagem para ocupar toda a largura */
+.triagem-list .history-card {
+  width: 100%;
+  border-left: 4px solid var(--amarelo); /* Amarelo para indicar pendência */
+  padding: 24px;
+}
+
+/* Ajusta a área de texto (detalhes iniciais) para não ficar espremida */
+.triagem-list .history-card-body p {
+  background: #fbfdfe;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--borda);
+  margin-top: 12px;
+  margin-bottom: 16px;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+/* Ajusta a linha do dropdown e do botão */
+.triagem-list .history-card-footer {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--borda);
+}
+
+/* Deixa o select mais largo e bonito */
+.triagem-list select {
+  flex: 1;
+  max-width: 400px;
+  padding: 12px;
+  border: 1.5px solid var(--borda);
+  border-radius: var(--radius-sm);
+  font-family: var(--fonte);
+  font-size: 0.9rem;
+  background: #fff;
+}
+
+/* No celular, empilha o select e o botão */
+@media (max-width: 600px) {
+  .triagem-list .history-card-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .triagem-list select {
+    max-width: 100%;
+  }
+}

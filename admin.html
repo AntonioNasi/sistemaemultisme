@@ -28,9 +28,14 @@
     
     <!-- ABAS DO ADMIN -->
     <div class="tabs">
+
+      <div class="tabs">
       <button class="tab-btn active" data-tab="tabUsers">Profissionais</button>
+      <button class="tab-btn" data-tab="tabSchools">Escolas</button>
       <button class="tab-btn" data-tab="tabFields">Configurar Relatório</button>
       <button class="tab-btn" data-tab="tabTriagem">Triagem de Demandas</button>
+      </div>
+
     </div>
 
     <!-- ABA 3: TRIAGEM DE DEMANDAS -->
@@ -38,7 +43,7 @@
       <div class="section-header">
         <h2>Demandas Aguardando Triagem</h2>
       </div>
-      <div id="triagemList" class="history-list">
+      <div id="triagemList" class="triagem-list">
         <p class="loading-text">Carregando...</p>
       </div>
     </section>
@@ -53,6 +58,17 @@
 
       <div id="usersList" class="users-grid">
         <!-- Cards de usuários injetados via JS -->
+        <p class="loading-text">Carregando...</p>
+      </div>
+    </section>
+
+        <!-- ABA 2: ESCOLAS -->
+    <section id="tabSchools" class="tab-content">
+      <div class="section-header">
+        <h2>Escolas Cadastradas</h2>
+        <button class="btn btn-primary btn-sm" id="btnNewSchool">+ Nova Escola</button>
+      </div>
+      <div id="schoolsList" class="users-grid">
         <p class="loading-text">Carregando...</p>
       </div>
     </section>
@@ -83,6 +99,48 @@
         </div>
       </div>
     </section>
+
+      <!-- MODAL: NOVA ESCOLA -->
+  <div id="modalSchool" class="modal-overlay">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Cadastrar Escola</h3>
+        <button class="modal-close" onclick="document.getElementById('modalSchool').classList.remove('visible')">&times;</button>
+      </div>
+      <form id="formNewSchool" class="modal-form">
+        
+        <div class="form-group">
+          <label>Nome da Escola *</label>
+          <select id="sName" required>
+            <option value="">Selecione a escola...</option>
+            <!-- Preenchido via JS com o SEED_ESCOLAS -->
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Nome do Diretor/Coordenador *</label>
+          <input type="text" id="sDirector" required placeholder="Nome completo" />
+        </div>
+
+        <div class="form-group">
+          <label>E-mail de Acesso *</label>
+          <input type="email" id="sEmail" required placeholder="escola@exemplo.com" />
+        </div>
+
+        <div class="form-group">
+          <label>Senha Inicial *</label>
+          <input type="password" id="sPassword" required minlength="6" placeholder="Mínimo 6 caracteres" />
+        </div>
+
+        <div class="form-error" id="modalSchoolError"></div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" onclick="document.getElementById('modalSchool').classList.remove('visible')">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnSaveSchool">Cadastrar Escola</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   </main>
 
