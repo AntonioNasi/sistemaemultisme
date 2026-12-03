@@ -83,15 +83,17 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 
   <script src="js/firebase-config.js"></script>
-  <script>
+  
+    <script>
     const urlParams = new URLSearchParams(window.location.search);
     const demandId = urlParams.get('id');
-    if (!demandId) window.location.href = 'professional.html';
+    
+    if (!demandId) {
+      window.location.href = 'professional.html';
+    } else {
+      document.getElementById('btnBack').href = `demand-view.html?id=${demandId}`;
+    }
 
-    // Ajusta o botão voltar dinamicamente
-    document.getElementById('btnBack').href = `demand-view.html?id=${demandId}`;
-
-    // Funções de formatação de data
     const formatDate = (timestamp) => {
       if (!timestamp) return '...';
       return timestamp.toDate().toLocaleDateString('pt-BR') + ' às ' + timestamp.toDate().toLocaleTimeString('pt-BR', {hour: '2-digit', minute:'2-digit'});
@@ -102,62 +104,57 @@
       return `${parts[2]}/${parts[1]}/${parts[0]}`;
     };
 
+    let currentDemandData = null;
+
     auth.onAuthStateChanged(async (user) => {
-      if (!user) {
-        window.location.href = 'index.html';
-        return;
-      }
+      if (!user) { window.location.href = 'index.html'; return; }
 
       try {
         const doc = await db.collection('demandas').doc(demandId).get();
         if (!doc.exists) throw new Error('Demanda não encontrada.');
         
-        const data = doc.data();
-        if (data.status !== 'concluida') {
+        currentDemandData = doc.data();
+        if (currentDemandData.status !== 'concluida') {
           alert('Esta demanda ainda não foi concluída.');
           window.location.href = `demand-view.html?id=${demandId}`;
           return;
         }
 
-        // Preenche os dados
-        document.getElementById('docTema').textContent = data.tema;
-        document.getElementById('docEscola').textContent = data.escola;
-        document.getElementById('docTipo').textContent = data.tipoAtividadeFinal || 'Não informado';
-        document.getElementById('docDescricao').textContent = data.relatorioDescricao || 'Sem descrição.';
-        document.getElementById('docEncaminhamentos').textContent = data.relatorioEncaminhamentos || 'Sem encaminhamentos.';
-        document.getElementById('docAbertura').textContent = formatDate(data.criadoEm);
-        document.getElementById('docDate').textContent = formatDate(data.concluidoEm);
+        // Preenche a tela (apenas para visualização)
+        document.getElementById('docTema').textContent = currentDemandData.tema;
+        document.getElementById('docEscola').textContent = currentDemandData.escola;
+        document.getElementById('docTipo').textContent = currentDemandData.tipoAtividadeFinal || 'Não informado';
+        document.getElementById('docDescricao').textContent = currentDemandData.relatorioDescricao || 'Sem descrição.';
+        document.getElementById('docEncaminhamentos').textContent = currentDemandData.relatorioEncaminhamentos || 'Sem encaminhamentos.';
+        document.getElementById('docAbertura').textContent = formatDate(currentDemandData.criadoEm);
+        document.getElementById('docDate').textContent = formatDate(currentDemandData.concluidoEm);
         
-        document.getElementById('sigName').textContent = data.nomeProfissional;
-        document.getElementById('sigRole').textContent = data.cargoProfissional;
+        document.getElementById('sigName').textContent = currentDemandData.nomeProfissional;
+        document.getElementById('sigRole').textContent = currentDemandData.cargoProfissional;
 
-        // Preenche Timeline
         const timelineDiv = document.getElementById('docTimeline');
-        const registros = data.registros || [];
-        if (registros.length === 0) {
-          timelineDiv.innerHTML = '<p class="text-muted">Nenhum registro adicional.</p>';
-        } else {
-          // Ordena por data do registro (mais antigo para o mais novo)
+        const registros = currentDemandData.registros || [];
+        if (registros.length > 0) {
           registros.sort((a,b) => new Date(a.data) - new Date(b.data));
           timelineDiv.innerHTML = '<ol class="doc-timeline-list">';
           registros.forEach(r => {
-            const dt = formatDateShort(r.data);
-            timelineDiv.innerHTML += `<li><strong>${dt}</strong> - ${r.texto}</li>`;
+            timelineDiv.innerHTML += `<li><strong>${formatDateShort(r.data)}</strong> - ${r.texto}</li>`;
           });
           timelineDiv.innerHTML += '</ol>';
+        } else {
+          timelineDiv.innerHTML = '<p class="text-muted">Nenhum registro adicional.</p>';
         }
 
-        // Preenche Anexos
         const anexosDiv = document.getElementById('docAnexos');
-        const anexos = data.anexos || [];
-        if (anexos.length === 0) {
-          anexosDiv.innerHTML = '<p class="text-muted">Nenhum documento anexado.</p>';
-        } else {
+        const anexos = currentDemandData.anexos || [];
+        if (anexos.length > 0) {
           anexosDiv.innerHTML = '<ul class="doc-anexos-list">';
           anexos.forEach(a => {
             anexosDiv.innerHTML += `<li>📎 ${a.nome}</li>`;
           });
           anexosDiv.innerHTML += '</ul>';
+        } else {
+          anexosDiv.innerHTML = '<p class="text-muted">Nenhum documento anexado.</p>';
         }
 
       } catch (err) {
@@ -166,34 +163,222 @@
       }
     });
 
-    // Lógica do PDF
+    // --- LÓGICA DO PDF NATIVO (DESENHANDO O TEXTO) ---
+        // --- LÓGICA DO PDF NATIVO (DESENHANDO O TEXTO) ---
     document.getElementById('btnExportPDF').addEventListener('click', async () => {
+      if (!currentDemandData) return;
+
       const btn = document.getElementById('btnExportPDF');
       btn.textContent = 'Gerando PDF...';
       btn.disabled = true;
 
-      const element = document.getElementById('reportDocument');
-      
       try {
-        const canvas = await html2canvas(element, { scale: 2 });
-        const imgData = canvas.toDataURL('image/png');
-        
         const { jsPDF } = window.jspdf;
         const pdf = new jsPDF('p', 'mm', 'a4');
         
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = 20; 
+        const contentWidth = pageWidth - (margin * 2);
+        let cursorY = margin;
 
-        pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+        // Função auxiliar que garante que o texto nunca seja undefined ou null
+        const safeText = (text) => {
+          return (text !== undefined && text !== null) ? String(text) : "";
+        };
+
+        // --- 1. CABEÇALHO ---
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(14);
+        pdf.setTextColor(57, 166, 222);
+        pdf.text("Secretaria Municipal de Educação", pageWidth / 2, cursorY, { align: "center" });
+        cursorY += 6;
+
+        pdf.setFontSize(11);
+        pdf.setTextColor(50, 50, 50);
+        pdf.text("Capistrano - CE", pageWidth / 2, cursorY, { align: "center" });
+        cursorY += 6;
+
+        pdf.setFontSize(12);
+        pdf.text("Sistema E-Multi SME", pageWidth / 2, cursorY, { align: "center" });
+        cursorY += 6;
+
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(10);
+        pdf.setTextColor(100, 100, 100);
+        pdf.text("RELATÓRIO DE CONCLUSÃO DE DEMANDA", pageWidth / 2, cursorY, { align: "center" });
+        cursorY += 5;
+        
+        // Protegendo a data
+        pdf.text(`Encerrado em: ${safeText(formatDate(currentDemandData.concluidoEm))}`, pageWidth / 2, cursorY, { align: "center" });
+        
+        cursorY += 8;
+        pdf.setDrawColor(57, 166, 222);
+        pdf.setLineWidth(0.5);
+        pdf.line(margin, cursorY, pageWidth - margin, cursorY);
+        cursorY += 15;
+
+        // Função auxiliar para adicionar texto com quebra de linha
+        const addText = (label, value, isBold = false) => {
+          if (cursorY > pageHeight - margin - 20) {
+            pdf.addPage();
+            cursorY = margin;
+          }
+          pdf.setFont("helvetica", isBold ? "bold" : "normal");
+          pdf.setFontSize(10);
+          pdf.setTextColor(50, 50, 50);
+          
+          if (label) {
+            pdf.text(safeText(label), margin, cursorY);
+            cursorY += 5;
+          }
+          
+          pdf.setFont("helvetica", "normal");
+          pdf.setTextColor(0, 0, 0);
+          // Protegendo o texto do valor
+          const textToPrint = safeText(value) || 'Não informado';
+          const lines = pdf.splitTextToSize(textToPrint, contentWidth);
+          pdf.text(lines, margin, cursorY);
+          cursorY += (lines.length * 5) + 6;
+        };
+
+        // --- 2. INFORMAÇÕES DA DEMANDA ---
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(11);
+        pdf.setTextColor(57, 166, 222);
+        pdf.text("INFORMAÇÕES DA DEMANDA", margin, cursorY);
+        cursorY += 2;
+        pdf.setDrawColor(200, 200, 200);
+        pdf.line(margin, cursorY, pageWidth - margin, cursorY);
+        cursorY += 8;
+
+        addText("Tema:", currentDemandData.tema, true);
+        addText("Escola:", currentDemandData.escola, true);
+        addText("Tipo de Atividade:", currentDemandData.tipoAtividadeFinal, true);
+        addText("Abertura:", formatDate(currentDemandData.criadoEm), true);
+        
+        cursorY += 5;
+
+        // --- 3. RELATÓRIO DE CONCLUSÃO ---
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(11);
+        pdf.setTextColor(57, 166, 222);
+        pdf.text("RELATÓRIO DE CONCLUSÃO", margin, cursorY);
+        cursorY += 2;
+        pdf.setDrawColor(200, 200, 200);
+        pdf.line(margin, cursorY, pageWidth - margin, cursorY);
+        cursorY += 8;
+
+        addText("Descrição / Síntese:", currentDemandData.relatorioDescricao, true);
+        addText("Encaminhamentos:", currentDemandData.relatorioEncaminhamentos, true);
+        
+        cursorY += 5;
+
+        // --- 4. FLUXO DE TRABALHO ---
+        if (cursorY > pageHeight - margin - 40) { pdf.addPage(); cursorY = margin; }
+        
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(11);
+        pdf.setTextColor(57, 166, 222);
+        pdf.text("FLUXO DE TRABALHO (REGISTROS)", margin, cursorY);
+        cursorY += 2;
+        pdf.setDrawColor(200, 200, 200);
+        pdf.line(margin, cursorY, pageWidth - margin, cursorY);
+        cursorY += 8;
+
+        const registros = currentDemandData.registros || [];
+        if (registros.length === 0) {
+          pdf.setFont("helvetica", "italic");
+          pdf.setFontSize(10);
+          pdf.setTextColor(120, 120, 120);
+          pdf.text("Nenhum registro adicional.", margin, cursorY);
+          cursorY += 10;
+        } else {
+          registros.sort((a,b) => new Date(a.data) - new Date(b.data));
+          registros.forEach((r, idx) => {
+            if (cursorY > pageHeight - margin - 20) { pdf.addPage(); cursorY = margin; }
+            
+            pdf.setFont("helvetica", "bold");
+            pdf.setFontSize(9);
+            pdf.setTextColor(80, 80, 80);
+            pdf.text(`${idx + 1}. ${safeText(formatDateShort(r.data))}`, margin, cursorY);
+            cursorY += 4;
+            
+            pdf.setFont("helvetica", "normal");
+            pdf.setFontSize(10);
+            pdf.setTextColor(0, 0, 0);
+            // Protegendo o texto do registro
+            const regText = safeText(r.texto) || '(Sem descrição)';
+            const lines = pdf.splitTextToSize(regText, contentWidth - 5);
+            pdf.text(lines, margin + 5, cursorY);
+            cursorY += (lines.length * 5) + 4;
+          });
+        }
+
+        cursorY += 5;
+
+        // --- 5. ANEXOS ---
+        if (cursorY > pageHeight - margin - 40) { pdf.addPage(); cursorY = margin; }
+        
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(11);
+        pdf.setTextColor(57, 166, 222);
+        pdf.text("ANEXOS", margin, cursorY);
+        cursorY += 2;
+        pdf.setDrawColor(200, 200, 200);
+        pdf.line(margin, cursorY, pageWidth - margin, cursorY);
+        cursorY += 8;
+
+        const anexos = currentDemandData.anexos || [];
+        if (anexos.length === 0) {
+          pdf.setFont("helvetica", "italic");
+          pdf.setFontSize(10);
+          pdf.setTextColor(120, 120, 120);
+          pdf.text("Nenhum documento anexado.", margin, cursorY);
+          cursorY += 10;
+        } else {
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(10);
+          pdf.setTextColor(0, 0, 0);
+          anexos.forEach(a => {
+            if (cursorY > pageHeight - margin - 15) { pdf.addPage(); cursorY = margin; }
+            pdf.text(`• ${safeText(a.nome)}`, margin, cursorY);
+            cursorY += 6;
+          });
+        }
+
+        // --- 6. ASSINATURA ---
+        if (cursorY > pageHeight - margin - 40) { pdf.addPage(); cursorY = margin + 20; } 
+        else { cursorY = Math.max(cursorY + 30, pageHeight - margin - 30); }
+
+        pdf.setDrawColor(0, 0, 0);
+        pdf.setLineWidth(0.3);
+        pdf.line(pageWidth / 2 - 40, cursorY, pageWidth / 2 + 40, cursorY);
+        
+        cursorY += 6;
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(10);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text(safeText(currentDemandData.nomeProfissional), pageWidth / 2, cursorY, { align: "center" });
+        
+        cursorY += 5;
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(9);
+        pdf.setTextColor(80, 80, 80);
+        pdf.text(safeText(currentDemandData.cargoProfissional), pageWidth / 2, cursorY, { align: "center" });
+
+        // Salva o arquivo
         pdf.save(`Relatorio_${demandId}.pdf`);
+
       } catch (err) {
         console.error('Erro ao gerar PDF:', err);
-        alert('Erro ao gerar o PDF.');
+        alert('Erro ao gerar o PDF: ' + err.message);
       } finally {
         btn.textContent = '📄 Salvar em PDF';
         btn.disabled = false;
       }
     });
   </script>
+
 </body>
 </html>
